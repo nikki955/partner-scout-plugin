@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partner Scout</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: one review column. Summary strip, filter chips, then ranked rows that open into a scorecard + decision panel. */
+:root {
+  --bg: #f3f5f2; --surface: #ffffff; --ink: #17221d; --muted: #5c6b63; --line: #d9e0db;
+  --accent: #1f6f5c; --accent-soft: #dcefe8; --flag: #a8571a; --flag-soft: #f8e7d8;
+  --stop: #a3322b; --stop-soft: #f6dedb;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #111815; --surface: #18221e; --ink: #e5ece8; --muted: #93a39a; --line: #2a3832;
+  --accent: #5fc2a6; --accent-soft: #1d3a31; --flag: #e8a06a; --flag-soft: #3a2a1c;
+  --stop: #ef8a80; --stop-soft: #3d2220; color-scheme: dark;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(28px, 5vw, 40px); letter-spacing: -0.02em; margin: 0; line-height: 1.05; }
+.sub { color: var(--muted); margin: 6px 0 0; max-width: 60ch; }
+.guard { font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--surface); }
+.guard b { color: var(--ink); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 24px 0 16px; }
+.stat { background: var(--surface); padding: 12px 14px; }
+.stat .n { font-family: var(--font-display); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+@media (max-width: 560px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.chip { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip .c { font-family: var(--font-mono); font-size: 12px; opacity: 0.7; margin-left: 4px; }
+button:focus-visible, a:focus-visible, textarea:focus-visible, .row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.row { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.row.open { border-color: var(--accent); }
+.row.pick { box-shadow: inset 4px 0 0 var(--accent); }
+.row-head { display: grid; grid-template-columns: 34px 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; }
+.rank { font-family: var(--font-mono); color: var(--muted); font-size: 13px; }
+.total { font-family: var(--font-display); font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums; }
+.total small { font-family: var(--font-mono); font-size: 11px; color: var(--muted); font-weight: 500; }
+.title { font-weight: 600; overflow-wrap: anywhere; }
+.meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; padding: 3px 8px; border-radius: 4px; white-space: nowrap; }
+.tag.aff { background: var(--flag-soft); color: var(--flag); }
+.tag.dni { background: var(--stop-soft); color: var(--stop); }
+.tag.pick { background: var(--accent); color: var(--surface); }
+.tag.d-invite { background: var(--accent-soft); color: var(--accent); }
+.tag.d-maybe { background: var(--line); color: var(--ink); }
+.tag.d-skip { color: var(--muted); border: 1px solid var(--line); }
+.tag.d-support { background: var(--flag-soft); color: var(--flag); }
+@media (max-width: 620px) {
+  .row-head { grid-template-columns: 52px minmax(0, 1fr); }
+  .rank { display: none; }
+  .tags { grid-column: 1 / -1; justify-content: flex-start; }
+}
+.body { border-top: 1px solid var(--line); padding: 16px 14px 18px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 760px) { .body { grid-template-columns: minmax(0, 1fr); } }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.crit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; margin-bottom: 12px; }
+.crit .name { font-weight: 600; font-size: 14px; }
+.crit .pts { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.crit .pts span { color: var(--muted); }
+.bar { grid-column: 1 / -1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.crit .why { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.note { font-size: 13px; background: var(--flag-soft); padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
+.note.stop { background: var(--stop-soft); }
+.link { color: var(--accent); font-weight: 600; font-size: 14px; margin-right: 14px; }
+.decide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.dbtn { font: inherit; font-size: 14px; font-weight: 600; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; text-align: left; }
+.dbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.dbtn[data-s="skip"][aria-pressed="true"] { background: var(--muted); border-color: var(--muted); }
+.dbtn[data-s="support"][aria-pressed="true"] { background: var(--flag); border-color: var(--flag); }
+.dbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+textarea { width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+.draft textarea { min-height: 240px; font-size: 13px; line-height: 1.55; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.status { font-size: 12px; color: var(--muted); }
+.draft-badge { display: inline-block; font-family: var(--font-mono); font-size: 11px; color: var(--stop); border: 1px solid var(--stop); border-radius: 4px; padding: 1px 6px; margin-bottom: 8px; }
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 28px 20px; text-align: center; color: var(--muted); }
+footer { margin-top: 28px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Partner Scout</h1>
+      <p class="sub" id="sub">YouTube creators who teach Blotato in public, scored on the 24-point rubric.</p>
+    </div>
+    <div class="guard"><b>Nothing is sent from here.</b> Drafts stay DRAFT, NOT SENT.</div>
+  </header>
+  <div class="stats">
+    <div class="stat"><div class="n" id="s-total">0</div><div class="l">Videos scored</div></div>
+    <div class="stat"><div class="n" id="s-open">0</div><div class="l">Invite-eligible</div></div>
+    <div class="stat"><div class="n" id="s-aff">0</div><div class="l">Existing affiliates</div></div>
+    <div class="stat"><div class="n" id="s-done">0</div><div class="l">Decided</div></div>
+  </div>
+  <div class="chips" role="group" aria-label="Filter">
+    <button class="chip" data-f="all" aria-pressed="true">All<span class="c"></span></button>
+    <button class="chip" data-f="eligible" aria-pressed="false">Invite-eligible<span class="c"></span></button>
+    <button class="chip" data-f="aff" aria-pressed="false">Existing affiliates<span class="c"></span></button>
+    <button class="chip" data-f="undecided" aria-pressed="false">Not decided<span class="c"></span></button>
+  </div>
+  <div class="list" id="list"></div>
+  <footer>Rubric: genuine use ×3, teaches something reproducible ×2, audience fit ×2, recency ×1. Max 24. Follower count breaks ties only. Existing affiliates go to partner support, not an invite. Your choices on this page are saved in this browser only.</footer>
+</div>
+<script>
+const DATA = /*__SCOUT_DATA__*/null;
+(function () {
+  const LABELS = { genuine_use: "Genuine use", reproducible: "Teaches something reproducible", audience_fit: "Audience fit", recency: "Recency" };
+  const DECISIONS = [["invite", "Invite"], ["maybe", "Maybe"], ["skip", "Skip"], ["support", "Partner support"]];
+  const DLABEL = Object.fromEntries(DECISIONS);
+  const W = DATA ? DATA.weights : {};
+  const rows = DATA ? DATA.rows : [];
+  const KEY = "partner-scout-decisions";
+  let decisions = {};
+  try { decisions = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  let filter = "all", openId = DATA ? DATA.invite_pick : null;
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const k in attrs || {}) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    return el;
+  }
+  const safe = u => (typeof u === "string" && u.startsWith("https://")) ? u : null;
+  const fmtDate = s => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n || 0);
+  const eligible = r => !r.existing_affiliate && !r.do_not_invite;
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(decisions)); } catch (e) {} };
+  const passes = r => filter === "eligible" ? eligible(r) : filter === "aff" ? r.existing_affiliate :
+    filter === "undecided" ? !decisions[r.video_id]?.status : true;
+
+  function stats() {
+    document.getElementById("s-total").textContent = rows.length;
+    document.getElementById("s-open").textContent = rows.filter(eligible).length;
+    document.getElementById("s-aff").textContent = rows.filter(r => r.existing_affiliate).length;
+    document.getElementById("s-done").textContent = rows.filter(r => decisions[r.video_id]?.status).length;
+    const counts = { all: rows.length, eligible: rows.filter(eligible).length,
+      aff: rows.filter(r => r.existing_affiliate).length, undecided: rows.filter(r => !decisions[r.video_id]?.status).length };
+    document.querySelectorAll(".chip").forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.f === filter));
+      b.querySelector(".c").textContent = counts[b.dataset.f];
+    });
+  }
+
+  function scorecard(r) {
+    return h("div", null, h("h3", { text: "Scorecard" }),
+      r.do_not_invite ? h("div", { class: "note stop", text: "Blotato team channel. Never an invite target." }) : null,
+      r.note ? h("div", { class: "note", text: r.note }) : null,
+      Object.keys(W).map(k => {
+        const raw = r.scores[k] ?? 0;
+        return h("div", { class: "crit" },
+          h("div", { class: "name", text: LABELS[k] }),
+          h("div", { class: "pts" }, String(raw * W[k]), h("span", { text: " / " + 3 * W[k] + "  (" + raw + "×" + W[k] + ")" })),
+          h("div", { class: "bar" }, h("i", { style: "width:" + (raw / 3 * 100) + "%" })),
+          h("div", { class: "why", text: r.reasons[k] || "" }));
+      }),
+      safe(r.url) ? h("a", { class: "link", href: r.url, target: "_blank", rel: "noopener" }, "Watch on YouTube ↗") : null,
+      safe(r.channel_url) ? h("a", { class: "link", href: r.channel_url, target: "_blank", rel: "noopener" }, "Channel ↗") : null);
+  }
+
+  function panel(r) {
+    const cur = decisions[r.video_id] || {};
+    const set = s => { decisions[r.video_id] = { ...cur, status: cur.status === s ? null : s }; save(); render(); };
+    const note = h("textarea", { id: "note-" + r.video_id, rows: "3", placeholder: "Why? Anything to check first?" });
+    note.value = cur.note || "";
+    note.addEventListener("input", () => { decisions[r.video_id] = { ...(decisions[r.video_id] || {}), note: note.value }; save(); });
+    const out = h("div", null, h("h3", { text: "Your call" }),
+      h("div", { class: "decide" }, DECISIONS.map(([k, label]) => h("button", { class: "dbtn", "data-s": k,
+        "aria-pressed": String(cur.status === k), disabled: k === "invite" && !eligible(r), onclick: () => set(k) }, label))),
+      r.existing_affiliate ? h("p", { class: "status", text: "Already an affiliate. Route to partner support instead of an invite." }) : null,
+      note);
+    const draft = DATA.drafts[r.video_id];
+    if (draft) {
+      const ta = h("textarea", { id: "draft-" + r.video_id, readonly: true });
+      ta.value = draft;
+      const st = h("span", { class: "status", "aria-live": "polite" });
+      out.append(h("div", { class: "draft", style: "margin-top:18px" }, h("h3", { text: "Invite draft" }),
+        h("span", { class: "draft-badge", text: "DRAFT, NOT SENT" }), ta,
+        h("div", { class: "actions" }, h("button", { class: "btn", onclick: async () => {
+          try { await navigator.clipboard.writeText(ta.value); st.textContent = "Copied"; }
+          catch (e) { ta.select(); st.textContent = "Press Ctrl+C to copy"; } } }, "Copy text"), st)));
+    }
+    return out;
+  }
+
+  function render() {
+    stats();
+    const list = document.getElementById("list");
+    list.replaceChildren();
+    if (!rows.length) { list.append(h("div", { class: "empty", text: "No ranked videos yet. Ask Claude to run the partner scout." })); return; }
+    const shown = rows.filter(passes);
+    if (!shown.length) { list.append(h("div", { class: "empty", text: "Nothing in this view. Try another filter." })); return; }
+    for (const r of shown) {
+      const open = openId === r.video_id, d = decisions[r.video_id]?.status, pick = DATA.invite_pick === r.video_id;
+      const toggle = () => { openId = open ? null : r.video_id; render(); };
+      const row = h("div", { class: "row" + (open ? " open" : "") + (pick ? " pick" : "") },
+        h("div", { class: "row-head", tabindex: "0", role: "button", "aria-expanded": String(open), onclick: toggle,
+          onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
+          h("div", { class: "rank", text: "#" + r.rank }),
+          h("div", { class: "total" }, String(r.total), h("small", { text: "/24" })),
+          h("div", { style: "min-width:0" }, h("div", { class: "title", text: r.title }),
+            h("div", { class: "meta" }, h("span", { text: r.channel }), h("span", { text: fmtN(r.subscribers) + " subs" }),
+              h("span", { text: fmtN(r.views) + " views" }), h("span", { text: fmtDate(r.published_at) }))),
+          h("div", { class: "tags" },
+            pick ? h("span", { class: "tag pick", text: "Invite pick" }) : null,
+            r.do_not_invite ? h("span", { class: "tag dni", text: "Do not invite" }) : null,
+            r.existing_affiliate ? h("span", { class: "tag aff", text: "Affiliate" }) : null,
+            d ? h("span", { class: "tag d-" + d, text: DLABEL[d] }) : null)));
+      if (open) row.append(h("div", { class: "body" }, scorecard(r), panel(r)));
+      list.append(row);
+    }
+  }
+  document.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => { filter = b.dataset.f; render(); }));
+  if (DATA) document.getElementById("sub").textContent =
+    "YouTube creators who teach Blotato in public, scored on the 24-point rubric. Run on " + fmtDate(DATA.generated_at) + ".";
+  render();
+})();
+</script>
+</body>
+</html>

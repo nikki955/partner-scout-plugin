@@ -1,0 +1,12 @@
+{
+  "name": "partner-scout",
+  "owner": { "name": "Nikki" },
+  "description": "Partner Scout: a Claude plugin for finding Blotato partner candidates on YouTube.",
+  "plugins": [
+    {
+      "name": "partner-scout",
+      "source": "./",
+      "description": "Find, score and rank YouTube creators who teach Blotato, then draft one invite for human review."
+    }
+  ]
+}
