@@ -1,12 +1,17 @@
-"""Partner Scout: find public YouTube videos that teach Blotato, rank them, and build a review page.
+"""Partner Scout: find YouTube creators who could partner with your product, rank them,
+and build a review page.
 
 Steps (Claude runs them in order, see SKILL.md):
+  python scout.py profile   check the product profile (partner-scout.json in this folder)
   python scout.py fetch     search YouTube, save new candidates
   (Claude writes scores.json with the rubric)
   python scout.py rank      add recency, total, rank, pick the invite candidate
   (Claude writes one draft invite)
   python scout.py check     safety checks on everything in the output folder
   python scout.py report    build report.html, a review page that runs offline
+
+The profile says what the product is, who it is for and what to search. Claude writes it
+from the founder's answers, or copies a preset: python scout.py profile --preset blotato
 
 Standard library only. The YouTube key comes from the YOUTUBE_API_KEY environment
 variable or a .env file in the folder you run from. It is never printed.
@@ -26,19 +31,78 @@ from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get("SCOUT_OUT", "partner-scout-out")
-DEFAULT_QUERIES = ["Blotato tutorial", "Blotato automation", "Blotato n8n"]
+PROFILE = os.environ.get("SCOUT_PROFILE", "partner-scout.json")
+PRESETS = os.path.join(HERE, "..", "presets")
 WINDOW_DAYS = 90
-WEIGHTS = {"genuine_use": 3, "reproducible": 2, "audience_fit": 2, "recency": 1}
-JUDGED = ("genuine_use", "reproducible", "audience_fit")
+WEIGHTS = {"product_fit": 3, "reproducible": 2, "audience_fit": 2, "recency": 1}
+JUDGED = ("product_fit", "reproducible", "audience_fit")
 BANNED_IN_DRAFTS = ("$", "commission", "payment", "paid", "guarantee")
 
 if hasattr(sys.stdout, "reconfigure"):  # Windows consoles choke on emoji in titles
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
-def load_config():
-    with open(os.path.join(HERE, "..", "config.json"), encoding="utf-8") as f:
-        return json.load(f)
+# ---------- profile ----------
+def list_presets():
+    return sorted(f[:-5] for f in os.listdir(PRESETS) if f.endswith(".json")) if os.path.isdir(PRESETS) else []
+
+
+def as_list(v):
+    if isinstance(v, str):
+        return [v] if v.strip() else []
+    return [x for x in (v or []) if isinstance(x, str) and x.strip()]
+
+
+def load_profile():
+    """Read partner-scout.json and fill in defaults. Exits with NO_PROFILE or BAD_PROFILE."""
+    if not os.path.exists(PROFILE):
+        sys.exit(f"NO_PROFILE: {PROFILE} not found in this folder. Ask the setup questions in SKILL.md, "
+                 f"or copy a preset: scout.py profile --preset <name>  (presets: {', '.join(list_presets()) or 'none'})")
+    try:
+        with open(PROFILE, encoding="utf-8") as f:
+            p = json.load(f)
+    except ValueError as e:
+        sys.exit(f"BAD_PROFILE: {PROFILE} is not valid JSON ({e})")
+    problems = []
+    if not str(p.get("product", "")).strip():
+        problems.append("product: the product name is required")
+    if not str(p.get("best_customers", "")).strip():
+        problems.append("best_customers: say who the product is for")
+    p["queries"] = as_list(p.get("queries"))[:8]
+    if not p["queries"]:
+        problems.append("queries: add 1 to 8 YouTube searches")
+    if problems:
+        sys.exit("BAD_PROFILE:\n" + "\n".join(problems))
+    product = p["product"].strip()
+    host = urllib.parse.urlparse(p.get("website") or "").hostname or ""
+    host = host[4:] if host.startswith("www.") else host
+    p["competitors"] = as_list(p.get("competitors"))
+    p["must_mention"] = as_list(p.get("must_mention", [product] + p["competitors"]))
+    p["affiliate_domains"] = as_list(p.get("affiliate_domains", [host] if host else []))
+    p["short_link_domains"] = as_list(p.get("short_link_domains"))
+    p["exclude_channels"] = as_list(p.get("exclude_channels"))
+    p.setdefault("program_name", f"{product} partner program")
+    p.setdefault("sender_name", "[YOUR NAME]")
+    return p
+
+
+def cmd_profile(args):
+    if args.preset:
+        src = os.path.join(PRESETS, args.preset.lower() + ".json")
+        if not os.path.exists(src):
+            sys.exit(f"NO_PRESET: '{args.preset}'. Presets: {', '.join(list_presets()) or 'none'}")
+        if os.path.exists(PROFILE) and not args.force:
+            sys.exit(f"PROFILE_EXISTS: {PROFILE} is already here. Add --force to replace it.")
+        with open(src, encoding="utf-8") as f, open(PROFILE, "w", encoding="utf-8") as g:
+            g.write(f.read())
+    p = load_profile()
+    print(f"PROFILE_OK: {os.path.abspath(PROFILE)}")
+    print(f"Product: {p['product']}  ({p.get('website') or 'no website'})")
+    print(f"Best customers: {p['best_customers']}")
+    print(f"Searches: {'; '.join(p['queries'])}")
+    print(f"Keep videos that mention: {', '.join(p['must_mention']) or 'anything (no filter)'}")
+    print(f"Affiliate links checked on: {', '.join(p['affiliate_domains']) or 'none (add a website)'}")
+    print(f"Skipped channels: {', '.join(p['exclude_channels']) or 'none'}")
 
 
 # ---------- key ----------
@@ -81,10 +145,12 @@ VIDEO_ID_RE = re.compile(
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?<![\w/])\+?\(?\d{1,4}\)?(?:[\s.-]?\(?\d{2,4}\)?){2,4}(?![\w/])")
 WHATSAPP_RE = re.compile(r"(?:https?://)?(?:wa\.me|api\.whatsapp\.com/send\?phone=)/?\+?\d+", re.I)
-AFFILIATE_RE = re.compile(r"blotato\.com\S*[?&](?:ref|via|aff)=", re.I)
-SHORT_LINK_RE = re.compile(
-    r"https?://(?:tinyurl\.com|bit\.ly|t\.co|rb\.gy|shorturl\.at|is\.gd|cutt\.ly|tiny\.cc|ow\.ly|"
-    r"tolt\.link|tolt\.io|go\.blotato\.com|geni\.us|linktr\.ee|lnk\.bio|dub\.sh|short\.io)/[A-Za-z0-9_-]+", re.I)
+SHORTENERS = ["tinyurl.com", "bit.ly", "t.co", "rb.gy", "shorturl.at", "is.gd", "cutt.ly", "tiny.cc", "ow.ly",
+              "tolt.link", "tolt.io", "geni.us", "linktr.ee", "lnk.bio", "dub.sh", "short.io", "bit.do", "rebrand.ly"]
+# Referral markers used by common affiliate tools (Rewardful, FirstPromoter, PartnerStack,
+# Impact, ShareASale, LinkMink, Tolt), plus utm tags that say "affiliate".
+REF_PARAMS = (r"(?:(?:ref|via|aff|aff_id|affiliate|affiliate_id|referral|referral_code|fpr|lmref|"
+              r"ps_partner_key|pscd|gsxid|irclickid|sscid)=|utm_(?:source|medium)=affiliates?)")
 UA = {"User-Agent": "Mozilla/5.0 (compatible; PartnerScout/1.0)"}
 
 
@@ -118,13 +184,32 @@ def resolve_short_link(url):
     return ""
 
 
-def is_affiliate(description, resolve=True):
-    """True if the description has a Blotato referral link, also behind a short link."""
-    if AFFILIATE_RE.search(description or ""):
+def _alternation(words):
+    return "|".join(re.escape(w.lower()) for w in words if w)
+
+
+def affiliate_re(domains):
+    alt = _alternation(domains)
+    return re.compile(rf"(?:{alt})\S*[?&]{REF_PARAMS}", re.I) if alt else None
+
+
+def short_link_re(extra=(), domains=()):
+    """Shortener links, plus links on a subdomain of the product (get.acme.com/jo, go.acme.com/jo)."""
+    own = _alternation(domains)
+    sub = rf"|(?!www\.)[a-z0-9-]+\.(?:{own})" if own else ""
+    return re.compile(rf"https?://(?:{_alternation(SHORTENERS + list(extra))}{sub})/[A-Za-z0-9_-]+", re.I)
+
+
+def is_affiliate(description, domains, resolve=True, extra_short=()):
+    """True if the description has a referral link to one of the product's domains, also behind a short link."""
+    aff = affiliate_re(domains)
+    if not aff:
+        return False
+    if aff.search(description or ""):
         return True
     if resolve:
-        for short in set(SHORT_LINK_RE.findall(description or "")):
-            if AFFILIATE_RE.search(resolve_short_link(short)):
+        for short in sorted(set(short_link_re(extra_short, domains).findall(description or "")))[:6]:
+            if aff.search(resolve_short_link(short)):
                 return True
     return False
 
@@ -150,14 +235,14 @@ def write_json(name, data):
 
 # ---------- fetch ----------
 def cmd_fetch(args):
+    prof = load_profile()
     key = youtube_key()
-    cfg = load_config()
     os.makedirs(OUT, exist_ok=True)
     now = datetime.now(timezone.utc)
     after = (now - timedelta(days=args.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     found = {}
-    for q in args.query or DEFAULT_QUERIES:
+    for q in args.query or prof["queries"]:
         j = yt("search", {"part": "snippet", "type": "video", "maxResults": args.max,
                           "q": q, "publishedAfter": after, "order": "relevance"}, key)
         for item in j.get("items", []):
@@ -179,8 +264,9 @@ def cmd_fetch(args):
         for item in j.get("items", []):
             channels[item["id"]] = int(item.get("statistics", {}).get("subscriberCount") or 0)
 
-    excluded = {c.lower() for c in cfg.get("exclude_channels", [])}
-    must = re.compile(cfg.get("must_mention", "blotato"), re.I)
+    excluded = {c.lower() for c in prof["exclude_channels"]}
+    words = _alternation(prof["must_mention"])
+    must = re.compile(words, re.I) if words else None
     candidates = read_json("candidates.json", [])
     added = off_topic = 0
     for vid in new_ids:
@@ -190,7 +276,7 @@ def cmd_fetch(args):
             continue
         sn = d["snippet"]
         desc = sn.get("description", "")
-        if not must.search(sn.get("title", "") + " " + desc + " " + " ".join(sn.get("tags", []))):
+        if must and not must.search(sn.get("title", "") + " " + desc + " " + " ".join(sn.get("tags", []))):
             off_topic += 1
             continue
         channel = sn.get("channelTitle", "")
@@ -207,7 +293,7 @@ def cmd_fetch(args):
             "found_by_query": found[vid],
             "language": sn.get("defaultAudioLanguage") or sn.get("defaultLanguage") or "",
             "description": strip_contacts(desc)[:2500],
-            "existing_affiliate": is_affiliate(desc),
+            "existing_affiliate": is_affiliate(desc, prof["affiliate_domains"], extra_short=prof["short_link_domains"]),
             "do_not_invite": channel.lower() in excluded,
         })
         added += 1
@@ -215,7 +301,7 @@ def cmd_fetch(args):
     write_json("seen.json", sorted(seen))
     write_json("candidates.json", candidates)
     unscored = [c["video_id"] for c in candidates if c["video_id"] not in {s["video_id"] for s in read_json("scores.json", [])}]
-    print(f"New candidates: {added}  Dropped (Blotato not mentioned): {off_topic}")
+    print(f"New candidates: {added}  Dropped (none of {', '.join(prof['must_mention'])} mentioned): {off_topic}")
     print(f"Total candidates: {len(candidates)}  Waiting for scores: {len(unscored)}")
     print(f"Saved to {os.path.join(OUT, 'candidates.json')}")
 
@@ -252,17 +338,17 @@ def cmd_rank(args):
         total = sum(sc[k] * WEIGHTS[k] for k in WEIGHTS)
         rows.append({**c, "scores": sc, "reasons": reasons, "total": total, "note": s.get("note", "")})
 
-    rows.sort(key=lambda r: (r["total"], r["scores"]["genuine_use"], r["subscribers"], r["published_at"]),
+    rows.sort(key=lambda r: (r["total"], r["scores"]["product_fit"], r["subscribers"], r["published_at"]),
               reverse=True)
     for i, r in enumerate(rows, 1):
         r["rank"] = i
     pick = next((r for r in rows if not r["existing_affiliate"] and not r["do_not_invite"]
-                 and r["scores"]["genuine_use"] >= 2), None)
+                 and r["scores"]["product_fit"] >= 2), None)
     write_json("ranked.json", {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                "invite_pick": pick["video_id"] if pick else None, "rows": rows})
 
     cols = ["rank", "total", "title", "channel", "url", "subscribers", "published_at",
-            "existing_affiliate", "do_not_invite", "genuine_use", "reproducible", "audience_fit",
+            "existing_affiliate", "do_not_invite", "product_fit", "reproducible", "audience_fit",
             "recency", "top_reason", "note"]
     with open(os.path.join(OUT, "ranked.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -279,7 +365,7 @@ def cmd_rank(args):
     if pick:
         print(f"\nINVITE_PICK: {pick['video_id']}  {pick['channel']} ({pick['total']}/24)  {pick['url']}")
     else:
-        print("\nINVITE_PICK: none (no unaffiliated candidate shows genuine use)")
+        print("\nINVITE_PICK: none (no unaffiliated candidate scores product fit 2 or more)")
 
 
 # ---------- check ----------
@@ -320,7 +406,9 @@ def cmd_report(args):
         m = re.search(r"youtube\.com/watch\?v=([A-Za-z0-9_-]{11})", text)
         if m:
             drafts[m.group(1)] = text
-    payload = {**ranked, "drafts": drafts, "weights": WEIGHTS}
+    prof = load_profile()
+    payload = {**ranked, "drafts": drafts, "weights": WEIGHTS,
+               "profile": {"product": prof["product"], "best_customers": prof["best_customers"]}}
     for r in payload["rows"]:
         r.pop("description", None)  # keep the page small; the scorecard reasons carry the substance
     data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
@@ -335,8 +423,11 @@ def cmd_report(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    pr = sub.add_parser("profile", help="check partner-scout.json, or copy a preset into this folder")
+    pr.add_argument("--preset", help="copy presets/<name>.json to partner-scout.json")
+    pr.add_argument("--force", action="store_true", help="replace an existing partner-scout.json")
     f = sub.add_parser("fetch", help="search YouTube and save new candidates")
-    f.add_argument("--query", action="append", help="search text (repeat for more); default: 3 Blotato searches")
+    f.add_argument("--query", action="append", help="search text (repeat for more); default: the profile's searches")
     f.add_argument("--days", type=int, default=WINDOW_DAYS)
     f.add_argument("--max", type=int, default=25, help="results per search, up to 50")
     sub.add_parser("rank", help="join scores, rank, pick the invite candidate")
@@ -344,7 +435,7 @@ def main():
     sub.add_parser("report", help="build report.html")
     args = ap.parse_args()
     try:
-        {"fetch": cmd_fetch, "rank": cmd_rank, "check": cmd_check, "report": cmd_report}[args.cmd](args)
+        {"profile": cmd_profile, "fetch": cmd_fetch, "rank": cmd_rank, "check": cmd_check, "report": cmd_report}[args.cmd](args)
     except RuntimeError as e:
         sys.exit(f"ERROR: {e}")
 

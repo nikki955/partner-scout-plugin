@@ -1,7 +1,7 @@
 {
   "name": "partner-scout",
-  "version": "1.0.0",
-  "description": "Finds YouTube creators who already teach Blotato, scores them on a 24-point partner rubric, ranks them, and drafts one invite for human review. Nothing is sent.",
+  "version": "2.0.0",
+  "description": "For founders looking for affiliates and partners. Asks a few questions about your product, finds YouTube creators who teach it or its competitors, scores them on a 24-point partner rubric, ranks them, and drafts one invite for human review. Nothing is sent.",
   "author": { "name": "Nikki" },
-  "keywords": ["blotato", "partners", "youtube", "affiliate", "creator-research"]
+  "keywords": ["affiliates", "partners", "youtube", "creator-research", "founders", "influencer-marketing"]
 }

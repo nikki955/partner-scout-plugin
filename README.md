@@ -1,10 +1,11 @@
 # Partner Scout
 
-A Claude plugin that finds people who already use and teach Blotato on YouTube, so a human can
-decide who to invite into the partner program.
+A Claude plugin for founders who want affiliates and partners. It finds YouTube creators
+who already teach your product, or your competitors, so you can decide who to invite.
 
-You ask Claude to run it. Claude searches YouTube, scores every video on a 24-point rubric,
-ranks them, writes one draft invite, and opens a review page. Nothing is ever sent.
+The first time you run it, Claude asks you 5 quick questions about your product. Then it
+searches YouTube, scores every video on a 24-point rubric, ranks them, writes one draft
+invite, and opens a review page. Nothing is ever sent.
 
 ## What you need
 
@@ -28,15 +29,26 @@ In Claude Code, run these two commands:
 3. In the folder where you will run Claude, make a file named `.env` with one line:
    `YOUTUBE_API_KEY=your-key`
 
-One run uses about 300 of the 10,000 free units YouTube gives each day.
+One run uses about 300 to 800 of the 10,000 free units YouTube gives each day.
 
 ## Run it
 
-Open Claude Code in that folder and say:
+Make a folder for your product, open Claude Code in it, and say:
 
 > Run the partner scout.
 
-Claude will tell you what it is doing at each step. When it is done, you get:
+Claude asks:
+
+1. What is your product called, and what is the website?
+2. What does it do, in one sentence?
+3. Who are your best customers?
+4. Any competitors? (Optional. People who teach them can be good partners too.)
+5. Any channels to skip, and what name should the invite be signed with? (Optional.)
+
+It saves your answers to `partner-scout.json` in that folder, so it only asks once.
+Edit that file any time to change the searches. Use one folder per product.
+
+When it is done, you get:
 
 | File | What it is |
 |---|---|
@@ -46,24 +58,33 @@ Claude will tell you what it is doing at each step. When it is done, you get:
 
 Run it again any time. It only adds and scores videos it has not seen before.
 
+### Try it with a preset
+
+To skip the questions and see a real run, say:
+
+> Run the partner scout with the Blotato preset.
+
+Presets live in `skills/partner-scout/presets/`. Add your own JSON file there to make one.
+
 ## The rubric
 
 | | Weight | 3 points means |
 |---|---|---|
-| Genuine use | ×3 | Shows a working Blotato workflow step by step |
+| Product fit | ×3 | Shows your product working, step by step (a competitor tutorial scores 2) |
 | Teaches something reproducible | ×2 | A full tutorial or template someone could copy |
-| Audience fit | ×2 | Operators, small businesses, agencies, automation builders |
+| Audience fit | ×2 | The viewers are your best customers |
 | Recency | ×1 | Published in the last 30 days |
 
-Max 24. Follower count only breaks ties. Creators who already have a Blotato referral link are
-flagged as existing affiliates and routed to partner support instead of an invite. Blotato's own
-channels are never invite targets (`skills/partner-scout/config.json`).
+Max 24. Follower count only breaks ties. Creators who already have a referral link to your
+website (`?ref=`, `?via=`, `?aff=`, `?fpr=`, also behind short links) are flagged as
+existing affiliates and routed to partner support instead of an invite. Channels on your
+skip list are never invite targets.
 
 ## Boundaries
 
 - Public YouTube data only. Emails and phone numbers are removed before anything is saved.
 - Nothing is sent, posted or messaged. A human approves every invite.
-- Drafts make no money promises.
+- Drafts make no money promises. Add your offer by hand after you approve the text.
 - The API key is read from `.env` and never printed.
 - Claude scores from each video's title and description, not by watching it. The scorecard
   says what the score is based on, so a reviewer can check it.

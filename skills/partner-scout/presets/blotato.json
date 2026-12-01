@@ -1,0 +1,14 @@
+{
+  "product": "Blotato",
+  "website": "https://blotato.com",
+  "what_it_does": "AI content engine that writes, designs and schedules social posts across every platform.",
+  "best_customers": "operators, small businesses, agencies, automation builders (n8n, Make, Zapier, Claude, MCP)",
+  "competitors": [],
+  "queries": ["Blotato tutorial", "Blotato automation", "Blotato n8n"],
+  "must_mention": ["blotato"],
+  "affiliate_domains": ["blotato.com"],
+  "short_link_domains": ["go.blotato.com"],
+  "exclude_channels": ["Sabrina Ramonov 🍄", "Sabrina Ramonov", "Blotato"],
+  "program_name": "Blotato partner program",
+  "sender_name": "[YOUR NAME]"
+}

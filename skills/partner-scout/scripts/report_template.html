@@ -97,7 +97,7 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); }
   <header>
     <div>
       <h1>Partner Scout</h1>
-      <p class="sub" id="sub">YouTube creators who teach Blotato in public, scored on the 24-point rubric.</p>
+      <p class="sub" id="sub">YouTube creators who could partner with your product, scored on the 24-point rubric.</p>
     </div>
     <div class="guard"><b>Nothing is sent from here.</b> Drafts stay DRAFT, NOT SENT.</div>
   </header>
@@ -114,17 +114,18 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); }
     <button class="chip" data-f="undecided" aria-pressed="false">Not decided<span class="c"></span></button>
   </div>
   <div class="list" id="list"></div>
-  <footer>Rubric: genuine use ×3, teaches something reproducible ×2, audience fit ×2, recency ×1. Max 24. Follower count breaks ties only. Existing affiliates go to partner support, not an invite. Your choices on this page are saved in this browser only.</footer>
+  <footer>Rubric: product fit ×3, teaches something reproducible ×2, audience fit ×2, recency ×1. Max 24. Follower count breaks ties only. Existing affiliates go to partner support, not an invite. Your choices on this page are saved in this browser only.</footer>
 </div>
 <script>
 const DATA = /*__SCOUT_DATA__*/null;
 (function () {
-  const LABELS = { genuine_use: "Genuine use", reproducible: "Teaches something reproducible", audience_fit: "Audience fit", recency: "Recency" };
+  const LABELS = { product_fit: "Product fit", reproducible: "Teaches something reproducible", audience_fit: "Audience fit", recency: "Recency" };
   const DECISIONS = [["invite", "Invite"], ["maybe", "Maybe"], ["skip", "Skip"], ["support", "Partner support"]];
   const DLABEL = Object.fromEntries(DECISIONS);
   const W = DATA ? DATA.weights : {};
   const rows = DATA ? DATA.rows : [];
-  const KEY = "partner-scout-decisions";
+  const PRODUCT = DATA && DATA.profile ? DATA.profile.product : "your product";
+  const KEY = "partner-scout-decisions:" + PRODUCT;
   let decisions = {};
   try { decisions = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
   let filter = "all", openId = DATA ? DATA.invite_pick : null;
@@ -165,7 +166,7 @@ const DATA = /*__SCOUT_DATA__*/null;
 
   function scorecard(r) {
     return h("div", null, h("h3", { text: "Scorecard" }),
-      r.do_not_invite ? h("div", { class: "note stop", text: "Blotato team channel. Never an invite target." }) : null,
+      r.do_not_invite ? h("div", { class: "note stop", text: "On your skip list. Never an invite target." }) : null,
       r.note ? h("div", { class: "note", text: r.note }) : null,
       Object.keys(W).map(k => {
         const raw = r.scores[k] ?? 0;
@@ -233,7 +234,7 @@ const DATA = /*__SCOUT_DATA__*/null;
   }
   document.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => { filter = b.dataset.f; render(); }));
   if (DATA) document.getElementById("sub").textContent =
-    "YouTube creators who teach Blotato in public, scored on the 24-point rubric. Run on " + fmtDate(DATA.generated_at) + ".";
+    "YouTube creators who could partner with " + PRODUCT + ", scored on the 24-point rubric. Run on " + fmtDate(DATA.generated_at) + ".";
   render();
 })();
 </script>

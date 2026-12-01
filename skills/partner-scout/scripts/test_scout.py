@@ -29,13 +29,28 @@ class Helpers(unittest.TestCase):
             self.assertNotIn(gone, out)
         self.assertIn("today", out)
 
-    def test_affiliate_link_is_flagged(self):
-        self.assertTrue(is_affiliate("Try it: https://blotato.com/?ref=abc", resolve=False))
-        self.assertFalse(is_affiliate("Try it: https://blotato.com", resolve=False))
+    def test_affiliate_link_is_flagged_for_the_profile_domain_only(self):
+        doms = ["acme.com"]
+        self.assertTrue(is_affiliate("Try it: https://acme.com/?ref=abc", doms, resolve=False))
+        self.assertTrue(is_affiliate("Try it: https://www.acme.com/pricing?fpr=jo", doms, resolve=False))
+        self.assertFalse(is_affiliate("Try it: https://acme.com", doms, resolve=False))
+        self.assertFalse(is_affiliate("Try it: https://rival.com/?ref=abc", doms, resolve=False))
+        self.assertFalse(is_affiliate("Try it: https://acme.com/?ref=abc", [], resolve=False))
+        self.assertTrue(is_affiliate("x https://www.acme.com/?utm_source=affiliate&ps_partner_key=Zm9v", doms, resolve=False))
+        self.assertFalse(is_affiliate("x https://acme.com/?utm_source=youtube", doms, resolve=False))
+
+    def test_product_subdomain_links_are_resolved(self):
+        from scout import short_link_re
+        found = short_link_re((), ["acme.com"]).findall("a https://get.acme.com/jo b https://www.acme.com/pricing c https://bit.ly/x")
+        self.assertEqual(sorted(found), ["https://bit.ly/x", "https://get.acme.com/jo"])
 
     @unittest.skipUnless(os.environ.get("SCOUT_ONLINE"), "set SCOUT_ONLINE=1 to test live short links")
     def test_affiliate_behind_tolt_link(self):
-        self.assertTrue(is_affiliate("Get it: https://tolt.link/socialmagic"))
+        self.assertTrue(is_affiliate("Get it: https://tolt.link/socialmagic", ["blotato.com"]))
+
+    @unittest.skipUnless(os.environ.get("SCOUT_ONLINE"), "set SCOUT_ONLINE=1 to test live short links")
+    def test_affiliate_behind_product_subdomain(self):
+        self.assertTrue(is_affiliate("Try it: https://get.descript.com/kris", ["descript.com"]))
 
     def test_recency_buckets(self):
         self.assertEqual([recency_score(iso(d)) for d in (5, 45, 75, 120)], [3, 2, 1, 0])
@@ -51,7 +66,7 @@ class Pipeline(unittest.TestCase):
         out = os.path.join(self.dir, "partner-scout-out")
         os.makedirs(os.path.join(out, "drafts"))
         base = {"channel_url": "https://www.youtube.com/channel/x", "views": 10, "retrieved_at": iso(0),
-                "found_by_query": "Blotato tutorial", "language": "en", "description": "Blotato demo"}
+                "found_by_query": "Acme tutorial", "language": "en", "description": "Acme demo"}
         self.cands = [
             {**base, "video_id": "AAAAAAAAAAA", "url": "https://www.youtube.com/watch?v=AAAAAAAAAAA", "title": "A",
              "channel": "Alpha", "subscribers": 100, "published_at": iso(10), "existing_affiliate": True, "do_not_invite": False},
@@ -60,11 +75,14 @@ class Pipeline(unittest.TestCase):
         ]
         with open(os.path.join(out, "candidates.json"), "w", encoding="utf-8") as f:
             json.dump(self.cands, f)
+        with open(os.path.join(self.dir, "partner-scout.json"), "w", encoding="utf-8") as f:
+            json.dump({"product": "Acme", "website": "https://www.acme.com", "best_customers": "agencies",
+                       "competitors": ["Rival"], "queries": ["Acme tutorial"]}, f)
         self.out = out
 
     def write_scores(self, n):
-        s = [{"video_id": c["video_id"], "scores": {"genuine_use": 3, "reproducible": 2, "audience_fit": 3},
-              "reasons": {"genuine_use": "x", "reproducible": "y", "audience_fit": "z"}, "note": ""} for c in self.cands[:n]]
+        s = [{"video_id": c["video_id"], "scores": {"product_fit": 3, "reproducible": 2, "audience_fit": 3},
+              "reasons": {"product_fit": "x", "reproducible": "y", "audience_fit": "z"}, "note": ""} for c in self.cands[:n]]
         with open(os.path.join(self.out, "scores.json"), "w", encoding="utf-8") as f:
             json.dump(s, f)
 
@@ -86,6 +104,32 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         page = open(os.path.join(self.out, "report.html"), encoding="utf-8").read()
         self.assertNotIn("/*__SCOUT_DATA__*/", page)
+
+    def test_profile_fills_defaults(self):
+        r = self.run_scout("profile")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("PROFILE_OK", r.stdout)
+        self.assertIn("Keep videos that mention: Acme, Rival", r.stdout)
+        self.assertIn("Affiliate links checked on: acme.com", r.stdout)
+
+    def test_missing_and_bad_profile_stop_the_run(self):
+        os.remove(os.path.join(self.dir, "partner-scout.json"))
+        r = self.run_scout("profile")
+        self.assertIn("NO_PROFILE", r.stderr)
+        self.assertIn("blotato", r.stderr)  # the preset list
+        with open(os.path.join(self.dir, "partner-scout.json"), "w", encoding="utf-8") as f:
+            json.dump({"product": "Acme"}, f)
+        r = self.run_scout("profile")
+        self.assertIn("BAD_PROFILE", r.stderr)
+        self.assertIn("best_customers", r.stderr)
+        self.assertIn("queries", r.stderr)
+
+    def test_preset_is_copied_but_never_overwrites(self):
+        r = self.run_scout("profile", "--preset", "blotato")
+        self.assertIn("PROFILE_EXISTS", r.stderr)
+        r = self.run_scout("profile", "--preset", "blotato", "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Product: Blotato", r.stdout)
 
     def test_check_blocks_unsafe_drafts(self):
         with open(os.path.join(self.out, "drafts", "beta.md"), "w", encoding="utf-8") as f:
